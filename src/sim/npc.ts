@@ -2,7 +2,7 @@
 // Разговор тратит немного «свободного времени» года и чуть-чуть меняет жизнь — без чудес.
 import type { Life } from './engine';
 import type { LifeState, Sex } from './types';
-import type { Rng } from './rng';
+import { Rng } from './rng';
 import { NAMES } from '../data/names';
 
 export type Spot = 'house' | 'school' | 'work' | 'park';
@@ -16,7 +16,7 @@ function nameFor(L: Life, key: string, sex: Sex): string {
   const k = `npc:${key}:${sex}`;
   const known = L.state.flags[k];
   if (typeof known === 'string') return known;
-  const name = L.freshName(L.fork(`npcname:${key}`), sex === 'M' ? set.male : set.female);
+  const name = L.freshName(new Rng(`${L.character.seed}/npcname/${key}`), sex === 'M' ? set.male : set.female);
   L.state.flags[k] = name;
   return name;
 }

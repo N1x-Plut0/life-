@@ -179,3 +179,7 @@ img { user-select: none; }
   .npc-tag { font-size: 11px; padding: 0 5px; } .npc-tag small { display: none; }
   .stage .place { font-size: 12px; padding: 2px 8px; }
 }
+.fx { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
+.fx span { font-size: 13px; padding: 1px 9px; border-radius: 10px; border: 2px solid; }
+.fx-up { background: #e3ebc6; border-color: #8ea25c; color: #4f6636; }
+.fx-down { background: #f6d9cc; border-color: #d48a6a; color: #8a4a33; }

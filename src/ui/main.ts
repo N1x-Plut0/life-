@@ -28,7 +28,8 @@ let bubbleIdx = 0;
 // прогулка по сцене
 let spot: Spot | null = null;
 let heroX = 22;
-let talkWith: { npc: Npc; reply?: string } | null = null;
+let talkWith: { npc: Npc; reply?: string; fx?: string[] } | null = null;
+let outcome: { title: string; lines: string[]; fx: string[] } | null = null;
 const SPOT_SCENE: Record<Spot, SceneKind> = { house: 'house', school: 'school', work: 'shop', park: 'park' };
 const SPOT_NAME: Record<Spot, string> = { house: 'Дом', school: 'Школа', work: 'Работа', park: 'Парк' };
 let settings = { speed: 900, autonomous: false };
@@ -125,7 +126,7 @@ function tick(): boolean {
     for (const d of [...life.state.pending]) decide(d.id, d.auto, false);
   }
   life.step();
-  bubbleIdx = 0; talkWith = null;
+  bubbleIdx = 0; talkWith = null; outcome = null;
   if (spot && !spots(life).includes(spot)) spot = null;
   persist();
   return life.state.alive && (settings.autonomous || !life.state.pending.length);
@@ -135,7 +136,12 @@ function decide(id: string, choice: string, rerender = true) {
   const d = life.state.pending.find((x) => x.id === id);
   if (!d) return;
   save.decisions.push({ id, year: d.year, choice });
+  const before = snapshot(); const from = life.state.events.length;
   life.choose(id, choice);
+  if (rerender) {
+    const opt = d.options.find((o) => o.id === choice);
+    outcome = { title: opt ? opt.label : d.prompt, lines: life.state.events.slice(from + 1).map((e) => e.text), fx: diff(before) };
+  }
   persist();
   if (rerender) render();
 }
@@ -249,6 +255,7 @@ function render() {
         </div>
       </div>
 
+      ${outcome ? outcomePanel() : ''}
       ${talkWith && st.alive ? talkPanel() : ''}
       ${decision ? `<div class="panel decision">${img('el-bubble', 'deco-bubble')}<h3>${h(decision.prompt)}</h3>${decision.options.map((o) => `<button class="opt" data-d="${decision.id}" data-o="${o.id}">${img('el-check-off', 'box')}<span>${h(o.label)}${o.hint ? `<small>${h(o.hint)}</small>` : ''}</span></button>`).join('')}</div>` : ''}
 
@@ -309,10 +316,13 @@ function render() {
     if (!canTalk(life, n)) return;
     save.talks = save.talks ?? [];
     save.talks.push({ year: life.state.year, spot: n.spot, npc: n.id, topic: b.dataset.t! });
-    talkWith = { npc: n, reply: talk(life, n, b.dataset.t!) };
+    const before = snapshot();
+    const reply = talk(life, n, b.dataset.t!);
+    talkWith = { npc: n, reply, fx: diff(before) };
     persist(); render();
   }));
   on('#talk-close', () => { talkWith = null; render(); });
+  on('#outcome-close', () => { outcome = null; render(); });
   nearCheck();
   app.querySelectorAll<HTMLButtonElement>('.opt').forEach((b) => b.addEventListener('click', () => {
     b.querySelector('img')!.setAttribute('src', art('el-check-on'));
@@ -321,10 +331,32 @@ function render() {
   if (!st.alive && playing) { stop(); bioModal(); }
 }
 
+const FX: [keyof Life['state']['stats'], string, boolean][] = [
+  ['health', 'Здоровье', true], ['happiness', 'Счастье', true], ['stress', 'Стресс', false], ['family', 'Семья', true], ['friends', 'Друзья', true],
+  ['romance', 'Любовь', true], ['confidence', 'Уверенность', true], ['skills', 'Знания', true], ['experience', 'Опыт', true], ['energy', 'Энергия', true],
+];
+function snapshot() { const st = life!.state; return { s: { ...st.stats }, p: st.economy.percentile, sch: life!.character.plannedSchooling, sav: st.economy.savings }; }
+function diff(a: ReturnType<typeof snapshot>): string[] {
+  const st = life!.state; const out: string[] = [];
+  for (const [k, label, good] of FX) {
+    const d = st.stats[k] - a.s[k];
+    if (Math.abs(d) >= 0.015) out.push(`${(d > 0) === good ? 'up' : 'down'}|${label} ${d > 0 ? '↑' : '↓'}`);
+  }
+  if (Math.abs(st.economy.percentile - a.p) >= 0.01) out.push(`${st.economy.percentile > a.p ? 'up' : 'down'}|Доход ${st.economy.percentile > a.p ? '↑' : '↓'}`);
+  if (st.economy.savings - a.sav >= 0.05) out.push('up|Сбережения ↑'); else if (a.sav - st.economy.savings >= 0.05) out.push('down|Сбережения ↓');
+  if (life!.character.plannedSchooling !== a.sch) out.push(`${life!.character.plannedSchooling > a.sch ? 'up' : 'down'}|Шансы учиться дальше ${life!.character.plannedSchooling > a.sch ? '↑' : '↓'}`);
+  return out;
+}
+const fxTags = (fx?: string[]) => (fx?.length ? `<div class="fx">${fx.map((x) => { const [c, t] = x.split('|'); return `<span class="fx-${c}">${h(t)}</span>`; }).join('')}</div>` : '');
+function outcomePanel(): string {
+  const o = outcome!;
+  return `<div class="panel decision talk">${img('el-bubble', 'deco-bubble')}<h3>${h(o.title)}</h3>${o.lines.map((l) => `<p class="reply">${h(l)}</p>`).join('') || '<p class="reply">Решено.</p>'}${fxTags(o.fx)}<button class="pill" id="outcome-close">Хорошо</button></div>`;
+}
+
 function talkPanel(): string {
   const n = talkWith!.npc; const L = life!;
   const body = talkWith!.reply
-    ? `<p class="reply">${h(talkWith!.reply)}</p>`
+    ? `<p class="reply">${h(talkWith!.reply)}</p>${fxTags(talkWith!.fx)}`
     : canTalk(L, n) ? topics(L, n).map((t) => `<button class="opt topic" data-t="${t.id}">${img('el-check-off', 'box')}<span>${h(t.label)}</span></button>`).join('')
     : `<p class="reply">${L.talkedThisYear.has(n.id) ? 'В этом году вы уже поговорили. Загляни в следующем.' : 'Свободное время в этом году закончилось. Нажми «+1 год».'}</p>`;
   return `<div class="panel decision talk">${img('el-bubble', 'deco-bubble')}<div class="talk-head"><div class="portrait small">${face(npcLook(n), 'smile')}</div><h3>${h(n.name)} <small>· ${n.role.toLowerCase() === n.name.toLowerCase() ? '' : h(n.role) + ', '}${n.age} ${ageWord(n.age)}</small></h3></div>${body}<button class="pill" id="talk-close">${talkWith!.reply ? 'Хорошо' : 'Уйти'}</button></div>`;

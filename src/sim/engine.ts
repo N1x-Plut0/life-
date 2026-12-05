@@ -234,8 +234,11 @@ export class Life {
     const opt = d.options.find((o) => o.id === optionId) ?? d.options[0];
     st.pending = st.pending.filter((x) => x !== d);
     st.decisions.push({ id: d.id, year: d.year, choice: opt.id, label: opt.label });
+    const from = st.events.length;
     this.log('decision', `${d.prompt} — ${opt.label}.`, 'fiction', 1);
     this.applyDecision(d.id, opt.id);
+    // последствия выбора относятся к тому году, когда выбор встал
+    for (const e of st.events.slice(from)) { e.year = d.year; e.age = d.age; }
   }
 
   private ask(d: Omit<Decision, 'year' | 'age'>) {

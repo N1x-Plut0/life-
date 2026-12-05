@@ -31,7 +31,9 @@ export function spots(L: Life): Spot[] {
 }
 
 export function npcsAt(L: Life, spot: Spot): Npc[] {
-  const st = L.state; const c = L.character; const f = c.family; const y = st.year; const out: Npc[] = [];
+  const st = L.state; const c = L.character; const f = c.family; const out: Npc[] = [];
+  // на экране показан только что прожитый год
+  const y = st.age > 0 ? st.year - 1 : st.year; const me = st.age > 0 ? st.age - 1 : 0;
   if (spot === 'house') {
         for (const p of [f.mother, f.father]) {
       if (!p.alive || (p.role === 'father' && !p.present)) continue;
@@ -39,29 +41,29 @@ export function npcsAt(L: Life, spot: Spot): Npc[] {
     }
     f.siblings.filter((s) => s.alive && s.birthYear <= y).slice(0, 2).forEach((s, i) => out.push({ id: `sib${i}`, name: s.name, role: s.sex === 'M' ? 'брат' : 'сестра', sex: s.sex, age: y - s.birthYear, spot }));
     const p = L.partner();
-    if (p) out.push({ id: 'partner', name: p.name, role: p.married ? (p.sex === 'M' ? 'муж' : 'жена') : 'любимый человек'.replace('любимый человек', p.sex === 'M' ? 'парень' : 'девушка'), sex: p.sex, age: st.age + (p.sex === 'M' ? 2 : -2), spot });
+    if (p) out.push({ id: 'partner', name: p.name, role: p.married ? (p.sex === 'M' ? 'муж' : 'жена') : 'любимый человек'.replace('любимый человек', p.sex === 'M' ? 'парень' : 'девушка'), sex: p.sex, age: me + (p.sex === 'M' ? 2 : -2), spot });
     st.children.filter((k) => k.alive && k.birthYear < y).slice(0, 2).forEach((k, i) => out.push({ id: `kid${i}`, name: k.name, role: k.sex === 'M' ? 'сын' : 'дочь', sex: k.sex, age: y - k.birthYear, spot }));
   }
   if (spot === 'school') {
     const fs: Sex = L.fork('friendsex').chance(0.6) ? c.sex : (c.sex === 'M' ? 'F' : 'M');
-    out.push({ id: 'classmate', name: nameFor(L, 'classmate', fs), role: g(fs, 'одноклассник', 'одноклассница'), sex: fs, age: st.age, spot });
+    out.push({ id: 'classmate', name: nameFor(L, 'classmate', fs), role: g(fs, 'одноклассник', 'одноклассница'), sex: fs, age: me, spot });
     const ts: Sex = L.fork('teachersex').chance(0.75) ? 'F' : 'M';
     out.push({ id: 'teacher', name: nameFor(L, 'teacher', ts), role: st.age >= 18 ? g(ts, 'преподаватель', 'преподавательница') : g(ts, 'учитель', 'учительница'), sex: ts, age: 45, spot });
   }
   if (spot === 'work') {
     const cs: Sex = L.fork(`colsex:${st.economy.occupation}`).chance(0.5) ? 'M' : 'F';
-    out.push({ id: 'colleague', name: nameFor(L, `col:${st.economy.occupation}`, cs), role: g(cs, 'коллега', 'коллега'), sex: cs, age: st.age, spot });
+    out.push({ id: 'colleague', name: nameFor(L, `col:${st.economy.occupation}`, cs), role: 'коллега', sex: cs, age: me, spot });
     if (st.economy.employment === 'employed') {
       const bs: Sex = L.fork(`bosssex:${st.economy.occupation}`).chance(0.65) ? 'M' : 'F';
-      out.push({ id: 'boss', name: nameFor(L, `boss:${st.economy.occupation}`, bs), role: g(bs, 'начальник', 'начальница'), sex: bs, age: st.age + 12, spot });
+      out.push({ id: 'boss', name: nameFor(L, `boss:${st.economy.occupation}`, bs), role: g(bs, 'начальник', 'начальница'), sex: bs, age: me + 12, spot });
     }
   }
   if (spot === 'park') {
     const fs: Sex = L.fork('friendsex').chance(0.6) ? c.sex : (c.sex === 'M' ? 'F' : 'M');
-    if (st.stats.friends > 0.15 || st.age < 18) out.push({ id: 'friend', name: nameFor(L, 'bestfriend', fs), role: g(fs, 'друг', 'подруга'), sex: fs, age: st.age, spot });
+    if (st.stats.friends > 0.15 || st.age < 18) out.push({ id: 'friend', name: nameFor(L, 'bestfriend', fs), role: g(fs, 'друг', 'подруга'), sex: fs, age: me, spot });
     const ss: Sex = c.sex === 'M' ? 'F' : 'M';
     const strangerSex: Sex = st.age >= 16 && !L.partner() ? ss : L.fork(`str:${y}`).chance(0.5) ? 'M' : 'F';
-    out.push({ id: 'stranger', name: nameFor(L, `stranger:${y}`, strangerSex), role: 'незнакомец'.replace('незнакомец', g(strangerSex, 'незнакомец', 'незнакомка')), sex: strangerSex, age: st.age + L.fork(`strage:${y}`).int(-3, 3), spot });
+    out.push({ id: 'stranger', name: nameFor(L, `stranger:${y}`, strangerSex), role: 'незнакомец'.replace('незнакомец', g(strangerSex, 'незнакомец', 'незнакомка')), sex: strangerSex, age: Math.max(3, me + L.fork(`strage:${y}`).int(-3, 3)), spot });
   }
   return out;
 }

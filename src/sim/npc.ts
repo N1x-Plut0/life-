@@ -13,8 +13,12 @@ const g = (s: Sex, m: string, f: string) => (s === 'M' ? m : f);
 
 function nameFor(L: Life, key: string, sex: Sex): string {
   const set = NAMES[L.character.culture] ?? NAMES.anglo;
-  const r = L.fork(`npcname:${key}`);
-  return r.pick(sex === 'M' ? set.male : set.female);
+  const k = `npc:${key}:${sex}`;
+  const known = L.state.flags[k];
+  if (typeof known === 'string') return known;
+  const name = L.freshName(L.fork(`npcname:${key}`), sex === 'M' ? set.male : set.female);
+  L.state.flags[k] = name;
+  return name;
 }
 
 /** Места, куда можно пойти в этом году. */

@@ -135,6 +135,15 @@ export class Life {
   actionsLeft = 3;
   talkedThisYear = new Set<string>();
   fork(label: string): Rng { return this.r(label); }
+  /** Имена, которые уже заняты близкими (чтобы не было двух сестёр Хадиджа или жены с именем сестры). */
+  usedNames(): Set<string> {
+    const st = this.state; const f = this.character.family;
+    return new Set([this.character.givenName, ...f.siblings.map((x) => x.name), ...st.partners.map((x) => x.name), ...st.children.map((x) => x.name)]);
+  }
+  freshName(r: Rng, pool: readonly string[]): string {
+    const used = this.usedNames(); const free = pool.filter((n) => !used.has(n));
+    return r.pick(free.length ? free : pool);
+  }
 
   // ——— журнал ———
   log(category: EventCategory, text: string, origin: Origin, weight: 0 | 1 | 2 | 3 = 1, ref?: string) {
@@ -319,7 +328,7 @@ export class Life {
     for (const by of f.plannedSiblings) {
       if (by === st.year && f.mother.alive) {
         const ss: Sex = r.chance(0.512) ? 'M' : 'F';
-        const nm = r.pick((NAMES[this.character.culture] ?? NAMES.anglo)[ss === 'M' ? 'male' : 'female']);
+        const nm = this.freshName(r, (NAMES[this.character.culture] ?? NAMES.anglo)[ss === 'M' ? 'male' : 'female']);
         f.siblings.push({ name: nm, sex: ss, birthYear: by, alive: true, rr: 1 });
         if (st.age >= 2) this.log('family', `Родил${ss === 'M' ? 'ся брат' : 'ась сестра'} — ${nm}.`, 'estimate', 1);
         st.economy.percentile = clamp(st.economy.percentile - 0.01, 0.005, 0.995);
@@ -620,9 +629,7 @@ export class Life {
     const ps: Sex = s === 'M' ? 'F' : 'M';
     const set = NAMES[this.character.culture] ?? NAMES.anglo;
     const pool = ps === 'M' ? set.male : set.female;
-    const used = new Set(st.partners.map((x) => x.name));
-    const free = pool.filter((n) => !used.has(n));
-    const name = r.pick(free.length ? free : pool);
+    const name = this.freshName(r, pool);
     const p: Partner = { name, sex: ps, since: st.year, married: false };
     st.partners.push(p);
     this.log('social', `${st.partners.length === 1 ? 'Первая любовь' : 'Новые отношения'}: ${name}.`, 'fiction', st.partners.length === 1 ? 2 : 1);
@@ -645,7 +652,7 @@ export class Life {
     if (!r.chance(p.married ? 0.4 : 0.15)) return;
     const cs: Sex = r.chance(0.512) ? 'M' : 'F';
     const set = NAMES[this.character.culture] ?? NAMES.anglo;
-    const name = r.pick((cs === 'M' ? set.maleModern ?? set.male : set.femaleModern ?? set.female));
+    const name = this.freshName(r, (cs === 'M' ? set.maleModern ?? set.male : set.femaleModern ?? set.female));
     st.children.push({ name, sex: cs, birthYear: st.year, alive: true, rr: 1 });
     st.flags.gaveBirthYear = s === 'F' ? st.year : (st.flags.gaveBirthYear ?? 0);
     this.log('family', `Родил${cs === 'M' ? 'ся сын' : 'ась дочь'} — ${name}.`, 'statistic', 3);

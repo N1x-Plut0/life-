@@ -159,7 +159,7 @@ const D: Dilemma[] = [
   },
   {
     id: 'teen_smoke', once: true, when: (L, st) => st.age >= 13 && st.age <= 19 && !st.flags.smoker, chance: (L, st) => (L.sex === 'M' ? 0.35 : st.year > 1980 ? 0.2 : 0.08),
-    prompt: () => 'Компания за школой курит и протягивает тебе сигарету.',
+    prompt: (L, st) => (st.inSchool ? 'Компания за школой курит и протягивает тебе сигарету.' : 'Друзья курят и протягивают тебе сигарету.'),
     options: () => [{ id: 'try', label: 'Попробовать' }, { id: 'no', label: 'Отказаться' }],
     auto: (L) => (P(L).neuroticism + P(L).extraversion - P(L).conscientiousness > 0.8 ? 'try' : 'no'),
     resolve: (L, st, c, r) => {

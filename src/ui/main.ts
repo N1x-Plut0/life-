@@ -219,9 +219,9 @@ function render() {
           </button>`).join('') : ''}
         ${st.alive ? img('char-' + k, 'hero', c.name).replace('class="hero"', `class="hero" id="hero" style="height:${Math.round(62 * size)}%;left:${heroX}%"`) : img('el-sign', 'hero-sign')}
         <div class="place">${h(placeName)} · ${st.current.urban ? 'город' : 'деревня'}</div>
-        ${st.alive ? `<div class="spots">${spots(life).map((p) => `<button class="spot ${p === here ? 'on' : ''}" data-spot="${p}">${SPOT_NAME[p]}</button>`).join('')}</div>
-        <div class="free" title="Свободное время в этом году: на разговоры">${img('el-clock', 'free-ic')}${'●'.repeat(life.actionsLeft)}${'○'.repeat(Math.max(0, 3 - life.actionsLeft))}</div>` : ''}
+        ${st.alive ? `<div class="free" title="Свободное время в этом году: на разговоры">${img('el-clock', 'free-ic')}${'●'.repeat(life.actionsLeft)}${'○'.repeat(Math.max(0, 3 - life.actionsLeft))}</div>` : ''}
       </div>
+      ${st.alive ? `<div class="spots">${img('ui-pin', 'spots-ic')}${spots(life).map((p) => `<button class="spot ${p === here ? 'on' : ''}" data-spot="${p}">${SPOT_NAME[p]}</button>`).join('')}<span class="spots-hint">← → или клик — ходить · нажми на человека — поговорить</span></div>` : ''}
 
       <div class="hud panel">
         <div class="hud-top">

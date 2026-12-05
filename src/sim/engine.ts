@@ -12,6 +12,7 @@ import { agricultureShare, incomeAt, incomeLabel, POVERTY_LINE } from './economy
 import { clamp, normCdf, normInv } from './math';
 import { HISTORY, type HistoryEvent } from '../data/history';
 import { NAMES } from '../data/names';
+import { DILEMMAS, dilemmaById, lifestyleRR } from './dilemmas';
 
 export interface EngineOptions {
   /** Без индивидуальных модификаторов смертности — для проверки калибровки по таблицам. */
@@ -105,14 +106,44 @@ export class Life {
   get character(): Character { return this.state.character; }
   get sex(): Sex { return this.state.character.sex; }
 
+  // ——— помощники для развилок и разговоров ———
+  /** Сдвиг экономического положения взрослого (z-оценка); в детстве — сдвиг перцентиля семьи. */
+  shiftEconomy(dz: number) {
+    if (this.state.age < 18) this.state.economy.percentile = clamp(this.state.economy.percentile + dz * 0.15, 0.005, 0.995);
+    else { this.adultZ += dz; this.state.economy.percentile = clamp(normCdf(this.adultZ), 0.005, 0.995); }
+  }
+  shock(factor: number, years = 0) { this.shocks.push({ until: this.state.year + years, factor }); }
+  wantMoreChildren(d: number) { this.personalTarget = Math.max(0, this.personalTarget + d); this.state.flags.childTarget = this.personalTarget; }
+  /** Сменить или найти работу по правилам рынка труда страны. */
+  findJob(r: Rng, verbFound = true): boolean {
+    const st = this.state; const code = st.current.country;
+    const unemp = this.ds.num(code, 'unemp', Math.min(st.year, 2026), 6) / 100;
+    if (!r.chance(1 - unemp * 1.5)) return false;
+    const agri = agricultureShare(this.ds.num(code, 'gdp', Math.min(st.year, 2100), 5000));
+    st.economy.occupation = occupationFor(r, { educationYears: st.educationYears, urban: st.current.urban, agriShare: agri, sex: this.sex, year: st.year });
+    st.economy.employment = 'employed'; st.flags.inLabor = true; st.flags.hadJob = true; st.flags.searching = false;
+    if (verbFound) this.log('career', `${g(this.sex, 'Нашёл', 'Нашла')} работу: ${st.economy.occupation}.`, 'statistic', 1);
+    return true;
+  }
+  startStudy(extraYears: number) {
+    const st = this.state;
+    this.character.plannedSchooling = st.educationYears + extraYears;
+    st.inSchool = true; st.economy.employment = 'student';
+  }
+  partner() { return this.state.partners.find((p) => !p.endedYear); }
+  /** Сколько «свободного времени» осталось в этом году (на прогулки и разговоры). */
+  actionsLeft = 3;
+  talkedThisYear = new Set<string>();
+  fork(label: string): Rng { return this.r(label); }
+
   // ——— журнал ———
-  private log(category: EventCategory, text: string, origin: Origin, weight: 0 | 1 | 2 | 3 = 1, ref?: string) {
+  log(category: EventCategory, text: string, origin: Origin, weight: 0 | 1 | 2 | 3 = 1, ref?: string) {
     const e: LifeEvent = { year: this.state.year, age: this.state.age, category, text, origin, weight, ref };
     this.state.events.push(e);
     return e;
   }
 
-  private bump(k: keyof LifeState['stats'], d: number) { this.state.stats[k] = clamp(this.state.stats[k] + d, 0, 1); }
+  bump(k: keyof LifeState['stats'], d: number) { this.state.stats[k] = clamp(this.state.stats[k] + d, 0, 1); }
 
   private birthEvents() {
     const c = this.character; const s = this.sex; const f = c.family;
@@ -157,10 +188,12 @@ export class Life {
       this.social();
       this.environment();
       this.technology();
+      this.dilemmas();
       this.ordinaryYear(before);
     }
     this.mortality();
     if (st.alive) { st.age++; st.year++; }
+    this.actionsLeft = st.age < 4 ? 1 : 3; this.talkedThisYear.clear();
     return st.events.slice(before);
   }
 
@@ -269,7 +302,7 @@ export class Life {
     this.move(dest.code, true, `бегство от событий «${h.name}»`, 'history');
   }
 
-  private move(country: string, urban: boolean, reason: string, origin: Origin) {
+  move(country: string, urban: boolean, reason: string, origin: Origin) {
     const st = this.state;
     const changedCountry = country !== st.current.country;
     const name = countryNameRu(this.ds, country);
@@ -398,8 +431,29 @@ export class Life {
     this.adultZ = 0.45 * normInv(this.character.householdPercentile) + 0.45 * eduZ + 0.6 * r.normal();
   }
 
+  private dilemmas() {
+    const st = this.state;
+    if (this.opts.mortalityOnly || st.pending.length) return;
+    const r = this.r('dilemma');
+    const ok = DILEMMAS.filter((d) => {
+      const last = st.flags[`dl:${d.id}`];
+      if (last !== undefined && (d.once || st.year - Number(last) < (d.cooldown ?? 8))) return false;
+      return d.when(this, st);
+    });
+    // одна развилка за год; вероятность каждой — своя
+    for (const d of r.shuffle(ok)) {
+      const p = typeof d.chance === 'function' ? d.chance(this, st) : d.chance;
+      if (!r.chance(p)) continue;
+      st.flags[`dl:${d.id}`] = st.year;
+      const opts = d.options(this, st);
+      this.ask({ id: `dl:${d.id}`, prompt: d.prompt(this, st), options: opts.map(({ id, label, hint }) => ({ id, label, hint })), auto: d.auto(this, st) });
+      return;
+    }
+  }
+
   private applyDecision(id: string, choice: string) {
     const st = this.state; const r = this.r('decision'); const c = this.character; const s = this.sex;
+    if (id.startsWith('dl:')) { dilemmaById(id.slice(3))?.resolve(this, st, choice, this.r(id)); return; }
     if (id === 'higher_ed') {
       if (choice === 'study') {
         const p = clamp(0.25 + 0.15 * c.personality.conscientiousness + 0.2 * (this.character.householdPercentile - 0.5), 0.05, 0.8);
@@ -561,7 +615,7 @@ export class Life {
     if (st.age >= 25 && r.chance(0.02)) this.log('social', 'Снова наладил(ась) общение с давно забытыми родственниками.'.replace('наладил(ась)', g(s, 'наладил', 'наладила')), 'fiction', 0);
   }
 
-  private newPartner(r: Rng) {
+  newPartner(r: Rng) {
     const st = this.state; const s = this.sex;
     const ps: Sex = s === 'M' ? 'F' : 'M';
     const set = NAMES[this.character.culture] ?? NAMES.anglo;
@@ -664,7 +718,7 @@ export class Life {
     const y = this.opts.periodYear ?? Math.min(st.year, 2100);
     let q = this.mort.q(code, this.sex, y, st.age);
     if (!this.opts.neutralMortality) {
-      const rr = incomeRR(st.economy.percentile) * constitutionRR(c.constitution) * (st.age >= 1 ? 1 : 1);
+      const rr = incomeRR(st.economy.percentile) * constitutionRR(c.constitution) * lifestyleRR(st);
       q = 1 - Math.pow(1 - q, rr);
     }
     const r = this.r('death');

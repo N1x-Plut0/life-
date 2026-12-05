@@ -10,8 +10,12 @@ import type { Dataset } from '../sim/dataset';
 import type { Mortality } from '../sim/mortality';
 import type { LifeEvent, Sex } from '../sim/types';
 import { img, face, sceneImg, art, type Kid, type Mood, type SceneKind } from './art';
+import { spots, npcsAt, topics, talk, canTalk, type Npc, type Spot } from '../sim/npc';
+import { DESTINATIONS } from '../sim/dilemmas';
+import { startTutorial, tutorialDone } from './tutorial';
 
-interface Save { seed: string; gen: { country?: string; year?: number; sex?: Sex }; decisions: { id: string; year: number; choice: string }[]; year: number }
+interface TalkRec { year: number; spot: Spot; npc: string; topic: string }
+interface Save { seed: string; gen: { country?: string; year?: number; sex?: Sex }; decisions: { id: string; year: number; choice: string }[]; talks?: TalkRec[]; year: number }
 const SAVE_KEY = 'life-sim-save-v1';
 const SETTINGS_KEY = 'life-sim-settings-v1';
 
@@ -21,6 +25,12 @@ let life: Life | null = null;
 let save: Save | null = null;
 let timer: number | undefined;
 let bubbleIdx = 0;
+// прогулка по сцене
+let spot: Spot | null = null;
+let heroX = 22;
+let talkWith: { npc: Npc; reply?: string } | null = null;
+const SPOT_SCENE: Record<Spot, SceneKind> = { house: 'house', school: 'school', work: 'shop', park: 'park' };
+const SPOT_NAME: Record<Spot, string> = { house: 'Дом', school: 'Школа', work: 'Работа', park: 'Парк' };
 let settings = { speed: 900, autonomous: false };
 const store = {
   get(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } },
@@ -67,23 +77,32 @@ async function startLife(s: Save) {
   stop();
   app.innerHTML = `<div class="loading">Рождается новый человек…</div>`;
   const b = ds.sampleBirth(new Rng(s.seed).fork('birth'), s.gen);
-  await ensureCountries(ds, [b.country]);
+  await ensureCountries(ds, [b.country, ...regionNeighbors(ds, b.country), ...DESTINATIONS]);
   life = new Life(ds, mort, s.seed, s.gen, { autonomous: false });
-  save = { ...s, decisions: [...s.decisions] };
+  save = { ...s, decisions: [...s.decisions], talks: [...(s.talks ?? [])] };
   // восстановление: повторяем годы и решения
   while (life.state.alive && life.state.year < s.year) {
     for (const d of [...life.state.pending]) {
       const rec = s.decisions.find((x) => x.id === d.id && x.year === d.year);
       life.choose(d.id, rec?.choice ?? d.auto);
     }
+    replayTalks(life.state.year);
     if (life.state.year >= s.year) break;
     life.step();
   }
   persist();
-  // соседи по региону подгружаются в фоне — для возможной эмиграции
-  ensureCountries(ds, regionNeighbors(ds, b.country)).catch(() => {});
-  bubbleIdx = 0;
+  bubbleIdx = 0; spot = null; heroX = 22; talkWith = null;
   render();
+  if (!tutorialDone(store)) startTutorial(store);
+}
+
+function replayTalks(year: number) {
+  if (!life || !save) return;
+  for (const t of save.talks ?? []) {
+    if (t.year !== year) continue;
+    const npc = npcsAt(life, t.spot).find((n) => n.id === t.npc);
+    if (npc && canTalk(life, npc)) talk(life, npc, t.topic);
+  }
 }
 
 function persist() {
@@ -106,7 +125,8 @@ function tick(): boolean {
     for (const d of [...life.state.pending]) decide(d.id, d.auto, false);
   }
   life.step();
-  bubbleIdx = 0;
+  bubbleIdx = 0; talkWith = null;
+  if (spot && !spots(life).includes(spot)) spot = null;
   persist();
   return life.state.alive && (settings.autonomous || !life.state.pending.length);
 }
@@ -141,6 +161,26 @@ function sceneKind(): SceneKind {
   return 'house';
 }
 
+function currentSpot(): Spot {
+  const avail = spots(life!);
+  if (spot && avail.includes(spot)) return spot;
+  const k = sceneKind();
+  const d: Spot = k === 'shop' ? 'work' : k === 'school' ? 'school' : k === 'park' ? 'park' : 'house';
+  return avail.includes(d) ? d : 'house';
+}
+function npcLook(n: Npc): Kid {
+  // героя всегда видно: человек того же пола получает другой рисунок
+  const mine = kid();
+  const pair: Kid[] = n.sex === 'F' ? ['girl1', 'girl2'] : ['boy1', 'boy2'];
+  if (pair.includes(mine)) return pair.find((x) => x !== mine)!;
+  return pair[new Rng(life!.character.seed + '/npc/' + n.id + n.name).chance(0.5) ? 0 : 1];
+}
+const sizeFor = (age: number) => (age < 3 ? 0.42 : age < 12 ? 0.42 + (age - 3) * 0.05 : age < 18 ? 0.9 : 1);
+function npcSlots(list: Npc[]): number[] {
+  const n = list.length; const from = 44, to = 90;
+  return list.map((_, i) => (n === 1 ? 66 : from + ((to - from) * i) / (n - 1)));
+}
+
 function yearEvents(): LifeEvent[] {
   const st = life!.state;
   const y = !st.alive ? st.events[st.events.length - 1]?.year : st.age === 0 ? st.year : st.year - 1;
@@ -163,14 +203,24 @@ function render() {
   const months = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
   const playing = !!timer;
   const decision = st.pending[0];
-  const size = shownAge < 3 ? 0.42 : shownAge < 12 ? 0.42 + (shownAge - 3) * 0.05 : shownAge < 18 ? 0.9 : 1;
+  const size = sizeFor(shownAge);
+  const here = currentSpot();
+  const people = st.alive ? npcsAt(life, here).slice(0, 4) : [];
+  const slots = npcSlots(people);
 
   app.innerHTML = `
   <div class="game">
     <div>
-      <div class="stage">${sceneImg(sceneKind())}
-        ${st.alive ? img('char-' + k, 'hero', c.name).replace('class="hero"', `class="hero" style="height:${Math.round(62 * size)}%"`) : img('el-sign', 'hero-sign')}
+      <div class="stage" id="stage">${sceneImg(SPOT_SCENE[here])}
+        ${st.alive ? people.map((n, i) => `<button class="npc" data-npc="${n.id}" style="left:${slots[i]}%;height:${Math.round(62 * sizeFor(n.age))}%" title="${h(n.name)}">
+            <span class="npc-tag">${h(n.name)}${n.role.toLowerCase() === n.name.toLowerCase() ? '' : `<small>${h(n.role)}</small>`}</span>
+            ${img('char-' + npcLook(n), 'npc-img', n.name)}
+            <span class="npc-talk">${canTalk(life!, n) ? 'Поговорить' : st.age < 3 ? 'ты ещё малыш' : life!.talkedThisYear.has(n.id) ? 'уже говорили' : 'нет времени'}</span>
+          </button>`).join('') : ''}
+        ${st.alive ? img('char-' + k, 'hero', c.name).replace('class="hero"', `class="hero" id="hero" style="height:${Math.round(62 * size)}%;left:${heroX}%"`) : img('el-sign', 'hero-sign')}
         <div class="place">${h(placeName)} · ${st.current.urban ? 'город' : 'деревня'}</div>
+        ${st.alive ? `<div class="spots">${spots(life).map((p) => `<button class="spot ${p === here ? 'on' : ''}" data-spot="${p}">${SPOT_NAME[p]}</button>`).join('')}</div>
+        <div class="free" title="Свободное время в этом году: на разговоры">${img('el-clock', 'free-ic')}${'●'.repeat(life.actionsLeft)}${'○'.repeat(Math.max(0, 3 - life.actionsLeft))}</div>` : ''}
       </div>
 
       <div class="hud panel">
@@ -199,6 +249,7 @@ function render() {
         </div>
       </div>
 
+      ${talkWith && st.alive ? talkPanel() : ''}
       ${decision ? `<div class="panel decision">${img('el-bubble', 'deco-bubble')}<h3>${h(decision.prompt)}</h3>${decision.options.map((o) => `<button class="opt" data-d="${decision.id}" data-o="${o.id}">${img('el-check-off', 'box')}<span>${h(o.label)}${o.hint ? `<small>${h(o.hint)}</small>` : ''}</span></button>`).join('')}</div>` : ''}
 
       <div class="controls">
@@ -241,12 +292,72 @@ function render() {
   });
   on('#speed', () => { settings.speed = settings.speed >= 1500 ? 900 : settings.speed >= 900 ? 250 : 1600; saveSettings(); if (timer) play(); else render(); });
   on('#bio', bioModal);
+  on('#tut', () => startTutorial(store));
+  app.querySelectorAll<HTMLButtonElement>('.spot').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); spot = b.dataset.spot as Spot; heroX = 22; talkWith = null; render(); }));
+  app.querySelectorAll<HTMLButtonElement>('.npc').forEach((b) => b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const n = people.find((x) => x.id === b.dataset.npc)!;
+    walkTo(slots[people.indexOf(n)] - 9, () => openTalk(n));
+  }));
+  app.querySelector('#stage')?.addEventListener('click', (e) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    walkTo(((e as MouseEvent).clientX - r.left) / r.width * 100);
+  });
+  app.querySelectorAll<HTMLButtonElement>('.topic').forEach((b) => b.addEventListener('click', () => {
+    if (!talkWith || !life || !save) return;
+    const n = talkWith.npc;
+    if (!canTalk(life, n)) return;
+    save.talks = save.talks ?? [];
+    save.talks.push({ year: life.state.year, spot: n.spot, npc: n.id, topic: b.dataset.t! });
+    talkWith = { npc: n, reply: talk(life, n, b.dataset.t!) };
+    persist(); render();
+  }));
+  on('#talk-close', () => { talkWith = null; render(); });
+  nearCheck();
   app.querySelectorAll<HTMLButtonElement>('.opt').forEach((b) => b.addEventListener('click', () => {
     b.querySelector('img')!.setAttribute('src', art('el-check-on'));
     setTimeout(() => decide(b.dataset.d!, b.dataset.o!), 180);
   }));
   if (!st.alive && playing) { stop(); bioModal(); }
 }
+
+function talkPanel(): string {
+  const n = talkWith!.npc; const L = life!;
+  const body = talkWith!.reply
+    ? `<p class="reply">${h(talkWith!.reply)}</p>`
+    : canTalk(L, n) ? topics(L, n).map((t) => `<button class="opt topic" data-t="${t.id}">${img('el-check-off', 'box')}<span>${h(t.label)}</span></button>`).join('')
+    : `<p class="reply">${L.talkedThisYear.has(n.id) ? 'В этом году вы уже поговорили. Загляни в следующем.' : 'Свободное время в этом году закончилось. Нажми «+1 год».'}</p>`;
+  return `<div class="panel decision talk">${img('el-bubble', 'deco-bubble')}<div class="talk-head"><div class="portrait small">${face(npcLook(n), 'smile')}</div><h3>${h(n.name)} <small>· ${n.role.toLowerCase() === n.name.toLowerCase() ? '' : h(n.role) + ', '}${n.age} ${ageWord(n.age)}</small></h3></div>${body}<button class="pill" id="talk-close">${talkWith!.reply ? 'Хорошо' : 'Уйти'}</button></div>`;
+}
+function openTalk(n: Npc) { stop(); talkWith = { npc: n }; render(); }
+let walkTimer: number | undefined;
+function walkTo(x: number, then?: () => void) {
+  x = Math.min(94, Math.max(6, x));
+  const hero = document.getElementById('hero');
+  if (!hero) return;
+  heroX = x; hero.style.left = `${x}%`;
+  if (walkTimer) clearTimeout(walkTimer);
+  hero.classList.toggle('flip', false);
+  walkTimer = window.setTimeout(() => { nearCheck(); then?.(); }, 420);
+}
+function nearCheck() {
+  document.querySelectorAll<HTMLElement>('.npc').forEach((el) => {
+    const x = parseFloat(el.style.left);
+    el.classList.toggle('near', Math.abs(x - heroX) < 13);
+  });
+}
+function nearestNpc(): HTMLElement | null {
+  let best: HTMLElement | null = null; let bd = 13;
+  document.querySelectorAll<HTMLElement>('.npc').forEach((el) => { const d = Math.abs(parseFloat(el.style.left) - heroX); if (d < bd) { bd = d; best = el; } });
+  return best;
+}
+window.addEventListener('keydown', (e) => {
+  if (!life || !life.state.alive || document.querySelector('.modal-bg, .tut-bg')) return;
+  if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'ф') { walkTo(heroX - 6); e.preventDefault(); }
+  if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'в') { walkTo(heroX + 6); e.preventDefault(); }
+  if (e.key === 'e' || e.key === 'у' || e.key === 'Enter') { nearestNpc()?.click(); }
+});
 
 function on(sel: string, fn: () => void) { app.querySelector(sel)?.addEventListener('click', fn); }
 function bar(icon: string, fill: string, v: number, label: string) {
@@ -313,10 +424,12 @@ function settingsModal(fromMenu: boolean) {
     <label>Год рождения: <input type="text" id="yr" placeholder="1950–2026" size="8" /></label>
     <label>Пол: <select id="sx"><option value="">случайно</option><option value="F">женский</option><option value="M">мужской</option></select></label>
     <button class="pill primary" id="go">Новая жизнь с этими условиями</button>
+    ${fromMenu ? '' : '<button class="pill" id="tut">Пройти обучение ещё раз</button>'}
   </div>`, () => { if (!fromMenu) render(); });
   (bg.querySelector('#spd') as HTMLSelectElement).value = String(settings.speed >= 1500 ? 1600 : settings.speed <= 300 ? 250 : 900);
   bg.querySelector('#auto')!.addEventListener('change', (e) => { settings.autonomous = (e.target as HTMLInputElement).checked; saveSettings(); });
   bg.querySelector('#spd')!.addEventListener('change', (e) => { settings.speed = Number((e.target as HTMLSelectElement).value); saveSettings(); });
+  bg.querySelector('#tut')?.addEventListener('click', () => { bg.remove(); render(); startTutorial(store); });
   bg.querySelector('#go')!.addEventListener('click', () => {
     const v = (id: string) => (bg.querySelector(id) as HTMLInputElement).value.trim();
     const year = Number(v('#yr'));

@@ -45,6 +45,7 @@ export class Rng {
   fork(label: string): Rng { return new Rng(`${this.seed}/${label}`); }
 
   chance(p: number): boolean { return this.next() < p; }
+  shuffle<T>(xs: readonly T[]): T[] { const a = [...xs]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(this.next() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
   range(min: number, max: number): number { return min + (max - min) * this.next(); }
   int(min: number, maxIncl: number): number { return min + Math.floor(this.next() * (maxIncl - min + 1)); }
   pick<T>(arr: readonly T[]): T { return arr[Math.floor(this.next() * arr.length)]; }

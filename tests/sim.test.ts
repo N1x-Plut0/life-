@@ -141,3 +141,24 @@ describe('исторические события', () => {
     expect(l.character.stateName).toContain('СССР');
   });
 });
+
+describe('развилки и разговоры', () => {
+  it('каждый разговор и выбор отрабатывает без ошибок и детерминирован', async () => {
+    const { ds, mort } = loadAll();
+    const { spots, npcsAt, topics, talk, canTalk } = await import('../src/sim/npc');
+    const run = (seed: string) => {
+      const L = new Life(ds, mort, seed, {}, { autonomous: false });
+      let k = 0;
+      while (L.state.alive && k++ < 120) {
+        for (const d of [...L.state.pending]) L.choose(d.id, d.options[k % d.options.length].id);
+        for (const sp of spots(L)) for (const n of npcsAt(L, sp)) {
+          const ts = topics(L, n);
+          if (ts.length && canTalk(L, n)) talk(L, n, ts[k % ts.length].id);
+        }
+        L.step();
+      }
+      return L.state.events.map((e) => e.text).join('|');
+    };
+    for (let i = 0; i < 40; i++) expect(run('t' + i)).toBe(run('t' + i));
+  });
+});

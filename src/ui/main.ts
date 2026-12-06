@@ -140,7 +140,8 @@ function decide(id: string, choice: string, rerender = true) {
   life.choose(id, choice);
   if (rerender) {
     const opt = d.options.find((o) => o.id === choice);
-    outcome = { title: opt ? opt.label : d.prompt, lines: life.state.events.slice(from + 1).map((e) => e.text), fx: diff(before) };
+    const lines = life.state.events.slice(from + 1).map((e) => e.text); const fx = diff(before);
+    outcome = lines.length || fx.length ? { title: opt ? opt.label : d.prompt, lines, fx } : null;
   }
   persist();
   if (rerender) render();
@@ -239,9 +240,12 @@ function render() {
             ${bar('ui-smile', 'ui-bar-green', st.stats.happiness, 'Счастье')}
           </div>
           <div class="side">
-            <div class="chip">${img('ui-dollar', 'chip-ic')}<span>${income < 10 ? income.toFixed(2) : Math.round(income)}<small>в день · ${incomeLabel(income)}</small></span></div>
+            <div class="chip">${img('ui-dollar', 'chip-ic')}<span>${income < 10 ? income.toFixed(2) : Math.round(income)}<small>в день · ${incomeLabel(income)}</small><small class="world">${worldCompare(income, shownYear)}</small></span></div>
             <div class="chip">${img('ui-calendar', 'chip-ic')}<span>${c.birth.day} ${months[c.birth.month - 1]} ${shownYear}<small>${h(occupationText())}</small></span></div>
           </div>
+        </div>
+        <div class="rel">
+          ${mini('Семья', st.stats.family, 'ui-bar-green')}${mini('Друзья', st.stats.friends, 'ui-bar-green')}${mini('Любовь', st.stats.romance, 'ui-bar-red')}${mini('Спокойствие', 1 - st.stats.stress, 'ui-bar-yellow')}
         </div>
         <div class="hud-bottom">
           <div class="bubble" id="bubble" title="Следующее событие года">
@@ -255,16 +259,14 @@ function render() {
         </div>
       </div>
 
-      ${outcome ? outcomePanel() : ''}
-      ${talkWith && st.alive ? talkPanel() : ''}
-      ${decision ? `<div class="panel decision">${img('el-bubble', 'deco-bubble')}<h3>${h(decision.prompt)}</h3>${decision.options.map((o) => `<button class="opt" data-d="${decision.id}" data-o="${o.id}">${img('el-check-off', 'box')}<span>${h(o.label)}${o.hint ? `<small>${h(o.hint)}</small>` : ''}</span></button>`).join('')}</div>` : ''}
+      ${outcome || decision || (talkWith && st.alive) ? `<div class="sheet-bg"><div class="sheet">${outcome ? outcomePanel() : decision ? decisionPanel(decision) : talkPanel()}</div></div>` : ''}
 
       <div class="controls">
         ${img('el-clock', 'ctrl-clock')}
         ${st.alive ? `
-          <button class="pill ${playing ? 'primary' : ''}" id="play">${playing ? '❚❚ Пауза' : '▶ Жить'}</button>
-          <button class="pill" id="step">+1 год</button>
-          <button class="pill" id="next">▶▶ До важного</button>
+          <button class="pill ${playing ? 'primary' : ''}" id="play" ${decision ? 'disabled title="Сначала сделайте выбор"' : ''}>${playing ? '❚❚ Пауза' : '▶ Жить'}</button>
+          <button class="pill" id="step" ${decision ? 'disabled title="Сначала сделайте выбор"' : ''}>+1 год</button>
+          <button class="pill" id="next" ${decision ? 'disabled title="Сначала сделайте выбор"' : ''}>▶▶ До важного</button>
           <button class="pill" id="speed">${settings.speed <= 300 ? 'Быстро' : settings.speed >= 1500 ? 'Медленно' : 'Обычно'}</button>
         ` : `<button class="pill primary" id="bio">${img('el-star', 'pill-ic')} Биография</button>`}
         <button class="pill" id="menu">Меню</button>
@@ -275,7 +277,7 @@ function render() {
     <div class="panel journal">
       <div class="tag">Журнал жизни</div>
       <div class="entries" id="entries">
-        ${[...st.events].reverse().filter((e) => e.weight > 0 || e.year >= shownYear - 1).map(entry).join('')}
+        ${[...st.events].reverse().filter((e) => e.weight > 0 || e.year >= shownYear - 1).map((e) => entry(e, e.year === shownYear)).join('')}
       </div>
       ${img('el-sprig', 'deco-sprig')}
     </div>
@@ -323,6 +325,7 @@ function render() {
   }));
   on('#talk-close', () => { talkWith = null; render(); });
   on('#outcome-close', () => { outcome = null; render(); });
+  app.querySelector('.sheet-bg')?.addEventListener('click', (e) => { if (e.target === e.currentTarget && (outcome || (talkWith && !life!.state.pending.length))) { outcome = null; talkWith = null; render(); } });
   nearCheck();
   app.querySelectorAll<HTMLButtonElement>('.opt').forEach((b) => b.addEventListener('click', () => {
     b.querySelector('img')!.setAttribute('src', art('el-check-on'));
@@ -386,18 +389,41 @@ function nearestNpc(): HTMLElement | null {
 window.addEventListener('keydown', (e) => {
   if (!life || !life.state.alive || document.querySelector('.modal-bg, .tut-bg')) return;
   if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+  if (e.key === 'Escape' && (talkWith || outcome)) { talkWith = null; outcome = null; render(); return; }
   if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'ф') { walkTo(heroX - 6); e.preventDefault(); }
   if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'в') { walkTo(heroX + 6); e.preventDefault(); }
   if (e.key === 'e' || e.key === 'у' || e.key === 'Enter') { nearestNpc()?.click(); }
 });
+
+function decisionPanel(d: Life['state']['pending'][number]): string {
+  return `<div class="panel decision"><div class="tag">Выбор · ${d.age} ${ageWord(d.age)}</div><h3>${h(d.prompt)}</h3>${d.options.map((o) => `<button class="opt" data-d="${d.id}" data-o="${o.id}">${img('el-check-off', 'box')}<span>${h(o.label)}${o.hint ? `<small>${h(o.hint)}</small>` : ''}</span></button>`).join('')}</div>`;
+}
+function mini(label: string, v: number, fill: string) {
+  return `<div class="mini-bar" title="${label}: ${Math.round(v * 100)}%"><span>${label}</span><div class="track"><div class="fill" style="width:${Math.max(4, Math.round(v * 100))}%;background-image:url(${art(fill)})"></div></div></div>`;
+}
+/** Доля людей мира с доходом ниже данного (оценка по World Bank PIP, 2017 PPP; узлы 1981, 2000, 2019). */
+const WORLD_BELOW: [number, [number, number, number]][] = [
+  [2.15, [0.44, 0.29, 0.09]], [3.65, [0.63, 0.50, 0.24]], [6.85, [0.79, 0.70, 0.47]], [10, [0.85, 0.79, 0.62]], [30, [0.95, 0.92, 0.86]], [100, [0.995, 0.99, 0.98]],
+];
+function worldCompare(x: number, year: number): string {
+  const t = year <= 1981 ? 0 : year >= 2019 ? 2 : year <= 2000 ? (year - 1981) / 19 : 1 + (year - 2000) / 19;
+  const at = (v: [number, number, number]) => (t <= 1 ? v[0] + (v[1] - v[0]) * t : v[1] + (v[2] - v[1]) * (t - 1));
+  const pts: [number, number][] = [[0.5, 0], ...WORLD_BELOW.map(([k, v]) => [k, at(v)] as [number, number]), [1000, 1]];
+  let share = 1;
+  for (let i = 1; i < pts.length; i++) {
+    if (x <= pts[i][0]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; share = y0 + (y1 - y0) * (Math.log(x / x0) / Math.log(x1 / x0)); break; }
+  }
+  share = Math.min(0.99, Math.max(0.01, share));
+  return `богаче, чем ${Math.round(share * 100)}% людей мира`;
+}
 
 function on(sel: string, fn: () => void) { app.querySelector(sel)?.addEventListener('click', fn); }
 function bar(icon: string, fill: string, v: number, label: string) {
   return `<div class="bar" title="${label}: ${Math.round(v * 100)}%">${img(icon, 'bar-ic')}<div class="track"><div class="fill" style="width:${Math.max(4, Math.round(v * 100))}%;background-image:url(${art(fill)})"></div></div></div>`;
 }
 function ageWord(n: number) { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? 'год' : a >= 2 && a <= 4 && (b < 10 || b >= 20) ? 'года' : 'лет'; }
-function entry(e: LifeEvent) {
-  return `<div class="entry w${e.weight} cat-${e.category}"><span class="y">${e.year}</span>${h(e.text)}<span class="o">${ORIGIN[e.origin]}</span></div>`;
+function entry(e: LifeEvent, fresh = false) {
+  return `<div class="entry w${e.weight} cat-${e.category}${fresh ? ' fresh' : ''}"><span class="y">${e.year}</span>${h(e.text)}<span class="o">${ORIGIN[e.origin]}</span></div>`;
 }
 function occupationText(): string {
   const st = life!.state; const e = st.economy;
@@ -432,7 +458,7 @@ function inventoryModal(page: number) {
   const pages = Math.max(1, Math.ceil(items.length / 10));
   page = Math.min(Math.max(0, page), pages - 1);
   const slots = Array.from({ length: 10 }, (_, i) => items[page * 10 + i]);
-  const bg = modal('Inventory', `<div class="inv">${slots.map((it) => `<div class="slot" title="${it ? h(it[1]) : ''}">${it ? img(it[0]) : ''}</div>`).join('')}</div>
+  const bg = modal('Вещи', `<div class="inv">${slots.map((it) => `<div class="slot" title="${it ? h(it[1]) : ''}">${it ? img(it[0]) : ''}</div>`).join('')}</div>
     <div class="pager"><button id="pl">${img('it-left')}</button><span>${page + 1} / ${pages}</span><button id="pr">${img('it-right')}</button></div>`);
   bg.querySelector('#pl')!.addEventListener('click', () => { bg.remove(); inventoryModal(page - 1); });
   bg.querySelector('#pr')!.addEventListener('click', () => { bg.remove(); inventoryModal(page + 1); });
@@ -441,12 +467,12 @@ function inventoryModal(page: number) {
 function mapModal() {
   const st = life!.state;
   const places = st.places.map((p, i) => `<div class="inner" style="padding:8px 12px;display:flex;gap:10px;align-items:center">${img('ui-pin', 'pl-ic')}<span><b>${p.year}</b> · ${h(p.stateName)}, ${p.urban ? 'город' : 'деревня'}${i === st.places.length - 1 ? ' — здесь сейчас' : ''}</span></div>`).join('');
-  modal('Maps & Locations', `<div class="mapbox">${sceneImg('map')}</div><div class="places">${places}</div>`);
+  modal('Места жизни', `<div class="mapbox">${sceneImg('map')}</div><div class="places">${places}</div>`);
 }
 
 function settingsModal(fromMenu: boolean) {
   const opts = ds.allCountries().map((c) => [c.code, countryNameRu(ds, c.code)] as const).sort((a, b) => a[1].localeCompare(b[1], 'ru'));
-  const bg = modal('Settings', `<div class="settings">
+  const bg = modal('Настройки', `<div class="settings">
     <label><input type="checkbox" id="auto" ${settings.autonomous ? 'checked' : ''}/> Автономная жизнь: решения принимаются сами, по характеру персонажа</label>
     <label>Скорость: <select id="spd"><option value="1600">медленно</option><option value="900">обычно</option><option value="250">быстро</option></select></label>
     <hr style="border:none;border-top:2px dashed var(--border)">

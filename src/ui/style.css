@@ -183,3 +183,16 @@ img { user-select: none; }
 .fx span { font-size: 13px; padding: 1px 9px; border-radius: 10px; border: 2px solid; }
 .fx-up { background: #e3ebc6; border-color: #8ea25c; color: #4f6636; }
 .fx-down { background: #f6d9cc; border-color: #d48a6a; color: #8a4a33; }
+
+/* Всплывающее окно выбора, итога и разговора — поверх игры, всегда на виду */
+.sheet-bg { position: fixed; inset: 0; background: rgba(91,65,48,.25); display: grid; place-items: end center; padding: 16px; z-index: 9; }
+.sheet { width: min(640px, 100%); max-height: 80vh; overflow: auto; animation: sheet-in .2s ease-out; }
+.sheet .decision { margin-top: 0; box-shadow: 0 10px 30px rgba(91,65,48,.25); }
+@keyframes sheet-in { from { transform: translateY(20px); opacity: 0; } to { transform: none; opacity: 1; } }
+.pill:disabled { opacity: .5; cursor: not-allowed; }
+.rel { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 10px 0 2px; }
+.mini-bar span { font-size: 12px; color: var(--ink-soft); }
+.mini-bar .track { height: 10px; }
+.chip small.world { color: #5f7a43; }
+.entry.fresh { box-shadow: 0 0 0 2.5px #c3d48e; }
+@media (max-width: 640px) { .rel { grid-template-columns: repeat(2, 1fr); } }

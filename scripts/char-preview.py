@@ -3,12 +3,12 @@ exec(open(__file__.replace('char-preview.py','char-variants.py')).read().split("
 from PIL import ImageDraw, ImageFont
 rows=[
  ('Сейчас в игре (дети из мудборда)',[('boy1','',{}),('girl1','',{}),('boy2','',{}),('girl2','',{})],1),
- ('Взрослые',[('boy1','папа',dict(top=(120,140,95),bottom=(80,78,70))),('girl1','мама',dict(top=(190,120,100),bottom=(90,100,130))),
-              ('boy2','учитель',dict(top=(140,100,80),bottom=(70,70,80),hair=(60,45,35))),('girl1','учительница',dict(top=(150,130,170),bottom=(70,70,80),hair=(60,40,30))),
-              ('boy2','коллега',dict(top=(110,130,170),bottom=(90,80,70),hair=(110,75,50))),('girl2','коллега',dict(top=(205,165,90),bottom=(80,80,90),hair=(70,50,40))),
-              ('boy1','сосед',dict(top=(95,105,145),bottom=(170,150,120),hair=(45,35,30))),('girl2','тётя',dict(top=(120,140,170),bottom=(200,180,150),hair=(70,50,40)))],1.3),
- ('Пожилые',[('boy1','дедушка',dict(top=(165,150,130),bottom=(110,100,90),hair='grey')),('girl2','бабушка',dict(top=(170,120,130),bottom=(140,120,100),hair='grey')),
-             ('boy2','дедушка',dict(top=(140,110,90),bottom=(90,90,95),hair='grey'))],1.2),
+ ('Взрослые',[('boy1','папа',dict(top=(98,128,74),bottom=(60,64,70))),('girl1','мама',dict(top=(206,112,82),bottom=(72,92,140))),
+              ('boy2','учитель',dict(top=(150,88,52),bottom=(50,56,80),hair=(60,45,35))),('girl1','учительница',dict(top=(150,130,175),bottom=(50,56,80),hair=(60,40,30))),
+              ('boy2','коллега',dict(top=(100,128,170),bottom=(80,66,52),hair=(110,75,50))),('girl2','коллега',dict(top=(226,184,90),bottom=(62,70,100),hair=(70,50,40))),
+              ('boy1','сосед',dict(top=(82,104,150),bottom=(204,176,128),hair=(45,35,30))),('girl2','тётя',dict(top=(130,156,190),bottom=(220,200,160),hair=(70,50,40)))],1.3),
+ ('Пожилые',[('boy1','дедушка',dict(top=(190,172,138),bottom=(110,100,90),hair='grey')),('girl2','бабушка',dict(top=(186,112,128),bottom=(140,120,100),hair='grey')),
+             ('boy2','дедушка',dict(top=(160,98,62),bottom=(90,90,95),hair='grey'))],1.2),
 ]
 f=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',26); fs=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',20)
 built=[]

@@ -40,12 +40,12 @@ def zone_mask(im, z, part):
 def recolor(im, w, target=None, grey=False):
     o=im.astype(float); L=lab(im[:,:,:3])
     if grey:
-        new=np.dstack([np.clip(L[...,0]*0.3+182,0,255),np.full(L.shape[:2],128.),np.full(L.shape[:2],124.)])
+        new=np.dstack([np.clip(L[...,0]*0.2+196,0,255),np.full(L.shape[:2],128.),np.full(L.shape[:2],123.)])
         w=w*np.clip((L[...,0]-58)/14,0,1)
     else:
         t=lab(np.uint8([[target]]))[0,0]; ww=w>0.9; mean=L[ww].mean(0) if ww.any() else t
-        dl=np.clip(L[...,0]-mean[0],-40,40)*0.6
-        new=np.dstack([np.clip(t[0]+dl,0,255), t[1]+(L[...,1]-mean[1])*.4, t[2]+(L[...,2]-mean[2])*.4])
+        dl=np.clip(L[...,0]-mean[0],-40,40)*0.35
+        new=np.dstack([np.clip(t[0]+dl,0,255), t[1]+(L[...,1]-mean[1])*.15, t[2]+(L[...,2]-mean[2])*.15])
         w=w*np.clip((L[...,0]-(mean[0]-45))/15,0,1)
     nr=cv2.cvtColor(np.clip(new,0,255).astype(np.uint8),cv2.COLOR_LAB2RGB).astype(float)
     o[:,:,:3]=o[:,:,:3]*(1-w[...,None])+nr*w[...,None]; return np.clip(o,0,255).astype(np.uint8)
@@ -59,6 +59,14 @@ def make(k, top=None, bottom=None, hair=None, ratio=1.3):
     if bottom: out=recolor(out,ws['bottom'],bottom)
     if hair=='grey': out=recolor(out,ws['hair'],grey=True)
     elif hair: out=recolor(out,ws['hair'],hair)
+    # чистые цвета: убираем крапинки внутри заливок, затем резкость
+    rgb=np.ascontiguousarray(out[:,:,:3])
+    flat=cv2.bilateralFilter(cv2.medianBlur(rgb,5),9,30,9)
+    tot=np.clip(ws['top']+ws['bottom']+ws['hair'],0,1)[...,None]
+    rgb=(rgb*(1-tot)+flat*tot).astype(np.uint8)
+    blur=cv2.GaussianBlur(rgb,(0,0),1.2); rgb=cv2.addWeighted(rgb,1.5,blur,-0.5,0)
+    Hs=cv2.cvtColor(rgb,cv2.COLOR_RGB2HSV).astype(float); Hs[...,1]=np.clip(Hs[...,1]*1.12,0,255)
+    out=out.copy(); out[:,:,:3]=cv2.cvtColor(Hs.astype(np.uint8),cv2.COLOR_HSV2RGB)
     n=int(im.shape[0]*z['neck'])
     return stretch(out,n,ratio) if ratio!=1 else out
 V=[

@@ -120,3 +120,13 @@ for k, (cx, top, side) in HEADS.items():
   c = Image.open(OUT + f'char-{k}.png')
   s = int(c.width * side); x = int(c.width * cx - s / 2); y = int(c.height * top)
   c.crop((x, y, x + s, y + s)).save(OUT + f'head-{k}.png', optimize=True)
+
+# Сглаживание: убираем карандашную зернистость, формы и цвета остаются (одобрено по превью).
+import cv2, glob, numpy as np
+for f in sorted(glob.glob(OUT + '*.png')):
+  im = cv2.imread(f, cv2.IMREAD_UNCHANGED)
+  rgb = np.ascontiguousarray(im[:, :, :3])
+  out = cv2.pyrMeanShiftFiltering(rgb, 8, 28)
+  out = cv2.bilateralFilter(out, 7, 40, 7)
+  if im.shape[2] == 4: out = np.dstack([out, cv2.GaussianBlur(im[:, :, 3], (3, 3), 0)])
+  cv2.imwrite(f, out)

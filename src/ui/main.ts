@@ -24,7 +24,7 @@ let ds: Dataset, mort: Mortality;
 let life: Life | null = null;
 let save: Save | null = null;
 let timer: number | undefined;
-let bubbleIdx = 0;
+let lastShownYear = -1;
 // прогулка по сцене
 let spot: Spot | null = null;
 let heroX = 22;
@@ -92,7 +92,7 @@ async function startLife(s: Save) {
     life.step();
   }
   persist();
-  bubbleIdx = 0; spot = null; heroX = 22; talkWith = null;
+  spot = null; heroX = 22; talkWith = null;
   render();
   if (!tutorialDone(store)) startTutorial(store);
 }
@@ -126,7 +126,7 @@ function tick(): boolean {
     for (const d of [...life.state.pending]) decide(d.id, d.auto, false);
   }
   life.step();
-  bubbleIdx = 0; talkWith = null; outcome = null;
+  talkWith = null; outcome = null;
   if (spot && !spots(life).includes(spot)) spot = null;
   persist();
   return life.state.alive && (settings.autonomous || !life.state.pending.length);
@@ -203,7 +203,6 @@ function render() {
   const country = countryNameRu(ds, st.current.country);
   const placeName = st.current.stateName === country ? country : st.current.stateName;
   const evs = yearEvents();
-  const ev = evs[bubbleIdx % Math.max(1, evs.length)];
   const income = st.economy.incomePerDay;
   const shownYear = st.alive ? st.year - (st.age > 0 ? 1 : 0) : st.death!.year;
   const shownAge = st.alive ? Math.max(0, st.age - 1) : st.death!.age;
@@ -218,9 +217,42 @@ function render() {
   const people = st.alive ? npcsAt(life, here).slice(0, 4) : [];
   const slots = npcSlots(people);
 
+  const flash = shownYear !== lastShownYear; lastShownYear = shownYear;
+  const birthY = c.birth.year;
+  const speedLbl = settings.speed >= 1500 ? '×1' : settings.speed <= 300 ? '×4' : '×2';
+  const dis = decision ? 'disabled title="Сначала сделайте выбор"' : '';
+  const showHint = st.alive && st.age >= 3 && st.age < 30 && (save?.talks ?? []).length === 0;
+  // журнал: прошлые годы, сгруппированные по году (текущий год — в карточке «Что было»)
+  const past = [...st.events].reverse().filter((e) => e.year !== shownYear && (e.weight > 0 || e.year >= shownYear - 2));
+  const groups: { y: number; evs: LifeEvent[] }[] = [];
+  for (const e of past) { const g = groups[groups.length - 1]; if (g && g.y === e.year) g.evs.push(e); else groups.push({ y: e.year, evs: [e] }); }
+
   app.innerHTML = `
   <div class="game">
-    <div>
+    <header class="topbar panel">
+      <div class="who">
+        <div class="portrait">${face(k, m)}</div>
+        <div class="who-text">
+          <div class="name">${h(c.name)}</div>
+          <div class="sub">${st.alive ? `<b>${nowAge} ${ageWord(nowAge)}</b> · ${c.birth.day} ${months[c.birth.month - 1]} ${nowYear}` : `<b>${birthY}–${nowYear}</b> · ${nowAge} ${ageWord(nowAge)}`}</div>
+          <div class="sub">${h(occupationText())}</div>
+        </div>
+      </div>
+      <div class="stats">
+        ${bar('ui-heart', 'ui-bar-red', st.stats.health, 'Здоровье')}
+        ${bar('ui-bolt', 'ui-bar-yellow', st.stats.energy, 'Энергия')}
+        ${bar('ui-smile', 'ui-bar-green', st.stats.happiness, 'Счастье')}
+      </div>
+      <div class="chip money" title="Доход семьи в день на человека">${img('ui-dollar', 'chip-ic')}<span><b>${income < 10 ? income.toFixed(2) : Math.round(income)}</b> в день<small>${incomeLabel(income)}</small><small class="world">${worldCompare(income, shownYear)}</small></span></div>
+      <nav class="icons">
+        <button class="ibtn" id="inv" title="Вещи">${img('ui-backpack')}<span>Вещи</span></button>
+        <button class="ibtn" id="map" title="Места жизни">${img('ui-pin')}<span>Места</span></button>
+        <button class="ibtn" id="set" title="Настройки">${img('ui-gear')}<span>Настройки</span></button>
+        <button class="ibtn" id="menu" title="Главное меню"><i class="burger">☰</i><span>Меню</span></button>
+      </nav>
+    </header>
+
+    <main class="left">
       <div class="stage" id="stage">${sceneImg(SPOT_SCENE[here])}
         ${st.alive ? people.map((n, i) => `<button class="npc" data-npc="${n.id}" style="left:${slots[i]}%;height:${Math.round(62 * sizeFor(n.age))}%" title="${h(n.name)}">
             <span class="npc-tag">${h(n.name)}${n.role.toLowerCase() === n.name.toLowerCase() ? '' : `<small>${h(n.role)}</small>`}</span>
@@ -228,65 +260,46 @@ function render() {
             <span class="npc-talk">${canTalk(life!, n) ? 'Поговорить' : st.age < 3 ? 'ты ещё малыш' : life!.talkedThisYear.has(n.id) ? 'уже говорили' : 'нет времени'}</span>
           </button>`).join('') : ''}
         ${st.alive ? img('char-' + k, 'hero', c.name).replace('class="hero"', `class="hero" id="hero" style="height:${Math.round(62 * size)}%;left:${heroX}%"`) : img('el-sign', 'hero-sign')}
-        <div class="place">${h(placeName)} · ${st.current.urban ? 'город' : 'деревня'}</div>
-        ${st.alive ? `<div class="free" title="Свободное время в этом году: на разговоры">${img('el-clock', 'free-ic')}${'●'.repeat(life.actionsLeft)}${'○'.repeat(Math.max(0, 3 - life.actionsLeft))}</div>` : ''}
-      </div>
-      ${st.alive ? `<div class="spots">${img('ui-pin', 'spots-ic')}${spots(life).map((p) => `<button class="spot ${p === here ? 'on' : ''}" data-spot="${p}">${SPOT_NAME[p]}</button>`).join('')}<span class="spots-hint">← → или клик — ходить · нажми на человека — поговорить</span></div>` : ''}
-
-      <div class="hud panel">
-        <div class="hud-top">
-          <div class="portrait">${face(k, m)}</div>
-          <div class="bars">
-            <div class="name">${h(c.name)} <span>· ${nowAge} ${ageWord(nowAge)}</span></div>
-            ${bar('ui-heart', 'ui-bar-red', st.stats.health, 'Здоровье')}
-            ${bar('ui-bolt', 'ui-bar-yellow', st.stats.energy, 'Энергия')}
-            ${bar('ui-smile', 'ui-bar-green', st.stats.happiness, 'Счастье')}
-          </div>
-          <div class="side">
-            <div class="chip">${img('ui-dollar', 'chip-ic')}<span>${income < 10 ? income.toFixed(2) : Math.round(income)}<small>в день · ${incomeLabel(income)}</small><small class="world">${worldCompare(income, shownYear)}</small></span></div>
-            <div class="chip">${img('ui-calendar', 'chip-ic')}<span>${c.birth.day} ${months[c.birth.month - 1]} ${nowYear}<small>${h(occupationText())}</small></span></div>
-          </div>
-        </div>
-        <div class="rel">
-          ${mini('Семья', st.stats.family, 'ui-bar-green')}${mini('Друзья', st.stats.friends, 'ui-bar-green')}${mini('Любовь', st.stats.romance, 'ui-bar-red')}${mini('Спокойствие', 1 - st.stats.stress, 'ui-bar-yellow')}
-        </div>
-        <div class="hud-bottom">
-          <div class="bubble" id="bubble" title="Следующее событие года">
-            <div class="mini">${face(k, m, 'face mini-face')}</div>
-            <div class="text">${ev ? h(ev.text) : 'Обычный год.'}</div>
-            <div class="more">${evs.length > 1 ? `${(bubbleIdx % evs.length) + 1}/${evs.length} ` : ''}▼</div>
-          </div>
-          <button class="rbtn" id="inv" title="Вещи">${img('ui-backpack')}</button>
-          <button class="rbtn" id="map" title="Места жизни">${img('ui-pin')}</button>
-          <button class="rbtn" id="set" title="Настройки">${img('ui-gear')}</button>
-        </div>
+        <div class="place">${img('ui-pin', 'place-ic')}${h(placeName)} · ${st.current.urban ? 'город' : 'деревня'}</div>
+        ${st.alive ? `<div class="spots">${spots(life).map((p) => `<button class="spot ${p === here ? 'on' : ''}" data-spot="${p}">${SPOT_NAME[p]}</button>`).join('')}</div>` : ''}
+        ${st.alive ? `<div class="free" title="Свободное время в этом году: один разговор — один кружок">${img('el-clock', 'free-ic')}<span class="dots">${'<i class="on"></i>'.repeat(life.actionsLeft)}${'<i></i>'.repeat(Math.max(0, 3 - life.actionsLeft))}</span><span class="free-lbl">свободное время</span></div>` : ''}
       </div>
 
-      ${outcome || decision || (talkWith && st.alive) ? `<div class="sheet-bg"><div class="sheet">${outcome ? outcomePanel() : decision ? decisionPanel(decision) : talkPanel()}</div></div>` : ''}
+      <section class="year-card panel ${flash ? 'flash' : ''}">
+        <div class="yc-head">
+          <div class="mini">${face(k, m, 'face mini-face')}</div>
+          <div><div class="yc-title">${st.alive ? (shownAge === 0 && nowAge === 0 ? 'Рождение' : `Что было в ${shownYear}`) : 'Жизнь прожита'}</div>
+          <div class="yc-sub">${st.alive ? `${shownYear} · ${shownAge} ${ageWord(shownAge)}` : `${birthY}–${st.death!.year}`}</div></div>
+        </div>
+        <ul class="yc-list">${evs.map((e) => `<li class="w${e.weight} cat-${e.category}">${h(e.text)}</li>`).join('') || '<li>Обычный год, без особых событий.</li>'}</ul>
+        ${showHint ? '<div class="yc-hint">Подсказка: нажми на человека на картинке, чтобы поговорить. Стрелки ← → — ходить.</div>' : ''}
+      </section>
 
       <div class="controls">
-        ${img('el-clock', 'ctrl-clock')}
         ${st.alive ? `
-          <button class="pill ${playing ? 'primary' : ''}" id="play" ${decision ? 'disabled title="Сначала сделайте выбор"' : ''}>${playing ? '❚❚ Пауза' : '▶ Жить'}</button>
-          <button class="pill" id="step" ${decision ? 'disabled title="Сначала сделайте выбор"' : ''}>+1 год</button>
-          <button class="pill" id="next" ${decision ? 'disabled title="Сначала сделайте выбор"' : ''}>▶▶ До важного</button>
-          <button class="pill" id="speed">${settings.speed <= 300 ? 'Быстро' : settings.speed >= 1500 ? 'Медленно' : 'Обычно'}</button>
-        ` : `<button class="pill primary" id="bio">${img('el-star', 'pill-ic')} Биография</button>`}
-        <button class="pill" id="menu">Меню</button>
-        <span class="seed">seed: ${h(c.seed)}</span>
+          <button class="big primary" id="step" ${dis}>+1 год</button>
+          <button class="pill ${playing ? 'on' : ''}" id="play" ${dis}>${playing ? '❚❚ Пауза' : '▶ Жить'}</button>
+          <button class="pill" id="next" ${dis} title="Перемотать до следующего важного события">▶▶ До важного</button>
+          <button class="pill speed" id="speed" title="Скорость режима «Жить»">${speedLbl}</button>
+        ` : `<button class="big primary" id="bio">${img('el-star', 'pill-ic')} Биография</button><button class="pill" id="again2">Новая жизнь</button>`}
       </div>
-    </div>
+    </main>
 
-    <div class="panel journal">
+    <aside class="panel journal">
+      <div class="rel">
+        ${mini('Семья', st.stats.family, 'ui-bar-green')}${mini('Друзья', st.stats.friends, 'ui-bar-green')}${mini('Любовь', st.stats.romance, 'ui-bar-red')}${mini('Спокойствие', 1 - st.stats.stress, 'ui-bar-yellow')}
+      </div>
       <div class="tag">Журнал жизни</div>
       <div class="entries" id="entries">
-        ${[...st.events].reverse().filter((e) => e.weight > 0 || e.year >= shownYear - 1).map((e) => entry(e, e.year === shownYear)).join('')}
+        ${groups.map((g) => `<div class="yr">${g.y}<small> · ${Math.max(0, g.y - birthY)} ${ageWord(Math.max(0, g.y - birthY))}</small></div>${g.evs.map((e) => entry(e)).join('')}`).join('') || '<div class="empty">Здесь будет история жизни. Нажми «+1 год».</div>'}
       </div>
       ${img('el-sprig', 'deco-sprig')}
-    </div>
+    </aside>
+
+    ${outcome || decision || (talkWith && st.alive) ? `<div class="sheet-bg"><div class="sheet">${outcome ? outcomePanel() : decision ? decisionPanel(decision) : talkPanel()}</div></div>` : ''}
   </div>`;
 
-  on('#bubble', () => { bubbleIdx++; render(); });
+  on('#again2', () => { store.del(SAVE_KEY); save = null; startLife({ seed: randomSeed(), gen: {}, decisions: [], year: 0 }); });
   on('#inv', () => inventoryModal(0)); on('#map', mapModal); on('#set', () => settingsModal(false));
   on('#menu', () => { stop(); menu(); });
   on('#play', () => (timer ? (stop(), render()) : play()));
@@ -302,7 +315,7 @@ function render() {
     render();
     if (!life!.state.alive) bioModal();
   });
-  on('#speed', () => { settings.speed = settings.speed >= 1500 ? 900 : settings.speed >= 900 ? 250 : 1600; saveSettings(); if (timer) play(); else render(); });
+  on('#speed', () => { settings.speed = settings.speed >= 1500 ? 900 : settings.speed > 300 ? 250 : 1600; saveSettings(); if (timer) play(); else render(); });
   on('#bio', bioModal);
   on('#tut', () => startTutorial(store));
   app.querySelectorAll<HTMLButtonElement>('.spot').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); spot = b.dataset.spot as Spot; heroX = 22; talkWith = null; render(); }));
@@ -356,7 +369,7 @@ function diff(a: ReturnType<typeof snapshot>): string[] {
 const fxTags = (fx?: string[]) => (fx?.length ? `<div class="fx">${fx.map((x) => { const [c, t] = x.split('|'); return `<span class="fx-${c}">${h(t)}</span>`; }).join('')}</div>` : '');
 function outcomePanel(): string {
   const o = outcome!;
-  return `<div class="panel decision talk">${img('el-bubble', 'deco-bubble')}<h3>${h(o.title)}</h3>${o.lines.map((l) => `<p class="reply">${h(l)}</p>`).join('') || '<p class="reply">Решено.</p>'}${fxTags(o.fx)}<button class="pill" id="outcome-close">Хорошо</button></div>`;
+  return `<div class="panel decision talk"><div class="tag">Итог выбора</div><h3>${h(o.title)}</h3>${o.lines.map((l) => `<p class="reply">${h(l)}</p>`).join('') || '<p class="reply">Решено.</p>'}${fxTags(o.fx)}<button class="pill primary" id="outcome-close">Дальше</button></div>`;
 }
 
 function talkPanel(): string {
@@ -365,7 +378,7 @@ function talkPanel(): string {
     ? `<p class="reply">${h(talkWith!.reply)}</p>${fxTags(talkWith!.fx)}`
     : canTalk(L, n) ? topics(L, n).map((t) => `<button class="opt topic" data-t="${t.id}">${img('el-check-off', 'box')}<span>${h(t.label)}</span></button>`).join('')
     : `<p class="reply">${L.talkedThisYear.has(n.id) ? 'В этом году вы уже поговорили. Загляни в следующем.' : 'Свободное время в этом году закончилось. Нажми «+1 год».'}</p>`;
-  return `<div class="panel decision talk">${img('el-bubble', 'deco-bubble')}<div class="talk-head"><div class="portrait small">${face(npcLook(n), 'smile')}</div><h3>${h(n.name)} <small>· ${n.role.toLowerCase() === n.name.toLowerCase() ? '' : h(n.role) + ', '}${n.age} ${ageWord(n.age)}</small></h3></div>${body}<button class="pill" id="talk-close">${talkWith!.reply ? 'Хорошо' : 'Уйти'}</button></div>`;
+  return `<div class="panel decision talk">${img('el-bubble', 'deco-bubble')}<div class="talk-head"><div class="portrait small">${face(npcLook(n), 'smile')}</div><h3>${h(n.name)} <small>· ${n.role.toLowerCase() === n.name.toLowerCase() ? '' : h(n.role) + ', '}${n.age} ${ageWord(n.age)}</small></h3></div>${body}<button class="pill ${talkWith!.reply ? 'primary' : ''}" id="talk-close">${talkWith!.reply ? 'Дальше' : 'Уйти'}</button></div>`;
 }
 function openTalk(n: Npc) { stop(); talkWith = { npc: n }; render(); }
 let walkTimer: number | undefined;
@@ -395,11 +408,14 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && (talkWith || outcome)) { talkWith = null; outcome = null; render(); return; }
   if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'ф') { walkTo(heroX - 6); e.preventDefault(); }
   if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'в') { walkTo(heroX + 6); e.preventDefault(); }
+  if (/^[1-4]$/.test(e.key)) { const o = document.querySelectorAll<HTMLButtonElement>('.sheet .opt')[Number(e.key) - 1]; if (o) { o.click(); e.preventDefault(); return; } }
+  if (document.querySelector('.sheet-bg')) { if (e.key === 'Enter' || e.key === ' ') { document.querySelector<HTMLButtonElement>('#outcome-close, #talk-close')?.click(); e.preventDefault(); } return; }
+  if (e.key === ' ' && (e.target as HTMLElement)?.tagName !== 'BUTTON') { document.querySelector<HTMLButtonElement>('#step')?.click(); e.preventDefault(); return; }
   if (e.key === 'e' || e.key === 'у' || e.key === 'Enter') { nearestNpc()?.click(); }
 });
 
 function decisionPanel(d: Life['state']['pending'][number]): string {
-  return `<div class="panel decision"><div class="tag">Выбор · ${d.age} ${ageWord(d.age)}</div><h3>${h(d.prompt)}</h3>${d.options.map((o) => `<button class="opt" data-d="${d.id}" data-o="${o.id}">${img('el-check-off', 'box')}<span>${h(o.label)}${o.hint ? `<small>${h(o.hint)}</small>` : ''}</span></button>`).join('')}</div>`;
+  return `<div class="panel decision"><div class="tag">Выбор · ${d.age} ${ageWord(d.age)}</div><h3>${h(d.prompt)}</h3>${d.options.map((o, i) => `<button class="opt" data-d="${d.id}" data-o="${o.id}">${img('el-check-off', 'box')}<span>${h(o.label)}${o.hint ? `<small>${h(o.hint)}</small>` : ''}</span><span class="key">${i + 1}</span></button>`).join('')}<div class="decision-note">Исход не гарантирован: решает и выбор, и случай.</div></div>`;
 }
 function mini(label: string, v: number, fill: string) {
   return `<div class="mini-bar" title="${label}: ${Math.round(v * 100)}%"><span>${label}</span><div class="track"><div class="fill" style="width:${Math.max(4, Math.round(v * 100))}%;background-image:url(${art(fill)})"></div></div></div>`;
@@ -422,11 +438,11 @@ function worldCompare(x: number, year: number): string {
 
 function on(sel: string, fn: () => void) { app.querySelector(sel)?.addEventListener('click', fn); }
 function bar(icon: string, fill: string, v: number, label: string) {
-  return `<div class="bar" title="${label}: ${Math.round(v * 100)}%">${img(icon, 'bar-ic')}<div class="track"><div class="fill" style="width:${Math.max(4, Math.round(v * 100))}%;background-image:url(${art(fill)})"></div></div></div>`;
+  return `<div class="bar" title="${label}: ${Math.round(v * 100)}%">${img(icon, 'bar-ic')}<div class="track"><div class="fill" style="width:${Math.max(4, Math.round(v * 100))}%;background-image:url(${art(fill)})"></div></div><span class="num">${Math.round(v * 100)}%</span></div>`;
 }
 function ageWord(n: number) { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? 'год' : a >= 2 && a <= 4 && (b < 10 || b >= 20) ? 'года' : 'лет'; }
-function entry(e: LifeEvent, fresh = false) {
-  return `<div class="entry w${e.weight} cat-${e.category}${fresh ? ' fresh' : ''}"><span class="y">${e.year}</span>${h(e.text)}<span class="o">${ORIGIN[e.origin]}</span></div>`;
+function entry(e: LifeEvent) {
+  return `<div class="entry w${e.weight} cat-${e.category}">${h(e.text)}<span class="o" title="Откуда запись">${ORIGIN[e.origin]}</span></div>`;
 }
 function occupationText(): string {
   const st = life!.state; const e = st.economy;
@@ -485,7 +501,7 @@ function settingsModal(fromMenu: boolean) {
     <label>Год рождения: <input type="text" id="yr" placeholder="1950–2026" size="8" /></label>
     <label>Пол: <select id="sx"><option value="">случайно</option><option value="F">женский</option><option value="M">мужской</option></select></label>
     <button class="pill primary" id="go">Новая жизнь с этими условиями</button>
-    ${fromMenu ? '' : '<button class="pill" id="tut">Пройти обучение ещё раз</button>'}
+    ${fromMenu ? '' : `<button class="pill" id="tut">Пройти обучение ещё раз</button><p class="seed">Seed этой жизни: ${h(life!.character.seed)}</p>`}
   </div>`, () => { if (!fromMenu) render(); });
   (bg.querySelector('#spd') as HTMLSelectElement).value = String(settings.speed >= 1500 ? 1600 : settings.speed <= 300 ? 250 : 900);
   bg.querySelector('#auto')!.addEventListener('change', (e) => { settings.autonomous = (e.target as HTMLInputElement).checked; saveSettings(); });
@@ -506,7 +522,7 @@ function bioModal() {
   const bg = modal('Биография', `${img('el-sign', 'deco-sign-r')}<div class="bio">
     <div style="display:flex;gap:14px;align-items:center;margin-bottom:8px"><div class="portrait small">${face(kid(), 'smile')}</div><div><h2 style="margin:0">${h(b.title)}</h2><div class="seed">${b.dates}</div></div></div>
     <div class="compare">
-      <div class="inner"><small>Прожил${s === 'F' ? 'а' : ''}</small><b>${c.ageAtDeath.toFixed(0)} ${ageWord(Math.floor(c.ageAtDeath))}</b><small>ожидалось для поколения ≈ ${c.cohortE0.toFixed(0)}</small></div>
+      <div class="inner"><small>Прожил${s === 'F' ? 'а' : ''}</small><b>${Math.floor(c.ageAtDeath)} ${ageWord(Math.floor(c.ageAtDeath))}</b><small>ожидалось для поколения ≈ ${c.cohortE0.toFixed(0)}</small></div>
       <div class="inner"><small>Дольше, чем</small><b>${Math.round(c.outlivedShare * 100)}%</b><small>ровесников в стране</small></div>
       <div class="inner"><small>Учёба</small><b>${c.educationYears} ${ageWord(c.educationYears)}</b><small>в среднем у поколения ${c.cohortEducation.toFixed(1)}</small></div>
       <div class="inner"><small>Доход в конце жизни</small><b>${Math.round(c.incomePercentile * 100)}-й перцентиль</b><small>внутри страны</small></div>

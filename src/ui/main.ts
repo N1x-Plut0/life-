@@ -207,6 +207,9 @@ function render() {
   const income = st.economy.incomePerDay;
   const shownYear = st.alive ? st.year - (st.age > 0 ? 1 : 0) : st.death!.year;
   const shownAge = st.alive ? Math.max(0, st.age - 1) : st.death!.age;
+  // В шапке — текущий момент: после «+1 год» возраст и год сразу растут (раньше первый шаг выглядел как «ничего не произошло»).
+  const nowAge = st.alive ? st.age : st.death!.age;
+  const nowYear = st.alive ? st.year : st.death!.year;
   const months = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
   const playing = !!timer;
   const decision = st.pending[0];
@@ -234,14 +237,14 @@ function render() {
         <div class="hud-top">
           <div class="portrait">${face(k, m)}</div>
           <div class="bars">
-            <div class="name">${h(c.name)} <span>· ${shownAge} ${ageWord(shownAge)}</span></div>
+            <div class="name">${h(c.name)} <span>· ${nowAge} ${ageWord(nowAge)}</span></div>
             ${bar('ui-heart', 'ui-bar-red', st.stats.health, 'Здоровье')}
             ${bar('ui-bolt', 'ui-bar-yellow', st.stats.energy, 'Энергия')}
             ${bar('ui-smile', 'ui-bar-green', st.stats.happiness, 'Счастье')}
           </div>
           <div class="side">
             <div class="chip">${img('ui-dollar', 'chip-ic')}<span>${income < 10 ? income.toFixed(2) : Math.round(income)}<small>в день · ${incomeLabel(income)}</small><small class="world">${worldCompare(income, shownYear)}</small></span></div>
-            <div class="chip">${img('ui-calendar', 'chip-ic')}<span>${c.birth.day} ${months[c.birth.month - 1]} ${shownYear}<small>${h(occupationText())}</small></span></div>
+            <div class="chip">${img('ui-calendar', 'chip-ic')}<span>${c.birth.day} ${months[c.birth.month - 1]} ${nowYear}<small>${h(occupationText())}</small></span></div>
           </div>
         </div>
         <div class="rel">

@@ -1,0 +1,22 @@
+{
+  "name": "life-",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "LIFE — статистическая симуляция случайной человеческой жизни (1950–2026)",
+  "scripts": {
+    "data": "node scripts/build-data.mjs",
+    "life": "tsx src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
